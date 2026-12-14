@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Albion: выгодная перепродажа</title>
+<style>
+:root{--bg:#f6f5f1;--card:#fff;--tx:#1d1d1b;--mut:#6b6a65;--ac:#8a5a00;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#151515;--card:#222;--tx:#eee;--mut:#999;--ac:#e0a840}}
+body{margin:0;padding:14px;background:var(--bg);color:var(--tx);font:15px system-ui,sans-serif}
+h1{font-size:20px;margin:0 0 12px}
+label{display:block;font-size:13px;color:var(--mut);margin-top:8px}
+select,input,button{width:100%;box-sizing:border-box;padding:10px;font:inherit;border-radius:8px;border:1px solid var(--mut);background:var(--card);color:var(--tx)}
+button{margin-top:14px;background:var(--ac);color:var(--bg);border:0;font-weight:700}
+.c{background:var(--card);border-radius:10px;padding:12px;margin-top:10px}
+.c b{color:var(--ac)} .m{color:var(--mut);font-size:13px}
+</style></head><body>
+<h1>Albion: что перепродать</h1>
+<label>Сервер<select id="srv"><option value="europe">Европа</option><option value="west">Америка</option><option value="east">Азия</option></select></label>
+<label>Где купить<select id="from"></select></label>
+<label>Где продать<select id="to"></select></label>
+<label>Как продавать<select id="mode"><option value="order">Выставить ордер (дороже, ждать)</option><option value="instant">Продать сразу в ордер на покупку</option></select></label>
+<label>Премиум<select id="prem"><option value="1">Есть (налог 4%)</option><option value="0">Нет (налог 8%)</option></select></label>
+<label>Капитал, серебро<input id="cap" type="number" value="500000"></label>
+<label>Цены не старше, часов<input id="age" type="number" value="12"></label>
+<button id="go">Найти</button>
+<div id="out"></div>
+<script>
+const $=id=>document.getElementById(id);
+const cities=['Bridgewatch','Martlock','Thetford','Fort Sterling','Lymhurst','Caerleon','Brecilien','Black Market'];
+for(const c of cities){if(c!=='Black Market')$('from').add(new Option(c));$('to').add(new Option(c));}
+$('to').value='Martlock';
+const base={BAG:'Сумка',CAPE:'Плащ',MAIN_SWORD:'Меч',MAIN_AXE:'Топор',MAIN_SPEAR:'Копьё',MAIN_DAGGER:'Кинжал',MAIN_FIRESTAFF:'Огненный посох',MAIN_HOLYSTAFF:'Святой посох','2H_BOW':'Лук',HEAD_PLATE_SET1:'Шлем солдата',ARMOR_LEATHER_SET1:'Куртка наёмника',SHOES_CLOTH_SET1:'Сандалии учёного',OFF_SHIELD:'Щит'};
+const names={};
+for(const t of [4,5,6,7])for(const k in base)names[`T${t}_${k}`]=`${base[k]} T${t}`;
+const ids=Object.keys(names).join(',');
+const hours=d=>(Date.now()-Date.parse(d+'Z'))/36e5;
+const fmt=n=>Math.round(n).toLocaleString('ru-RU');
+async function get(url){const r=await fetch(url);if(!r.ok)throw new Error('Сервер данных ответил '+r.status);return r.json();}
+
+$('go').onclick=async()=>{
+ const out=$('out'),from=$('from').value,to=$('to').value;
+ const instant=$('mode').value==='instant'||to==='Black Market';
+ if(from===to){out.textContent='Выберите разные города.';return;}
+ $('go').disabled=true;out.textContent='Загружаю…';
+ try{
+  const host=`https://${$('srv').value}.albion-online-data.com/api/v2/stats`;
+  const q=`locations=${encodeURIComponent(from+','+to)}&qualities=1`;
+  const [prices,hist]=await Promise.all([
+   get(`${host}/prices/${ids}?${q}`),
+   get(`${host}/history/${ids}?${q}&time-scale=24`)]);
+  const at=(id,city)=>prices.find(p=>p.item_id===id&&p.city===city);
+  const tax=$('prem').value==='1'?0.04:0.08,fee=instant?0:0.025;
+  const cap=+$('cap').value,maxAge=+$('age').value,res=[];
+  for(const id in names){
+   const a=at(id,from),b=at(id,to);if(!a||!b)continue;
+   const buy=a.sell_price_min,sell=instant?b.buy_price_max:b.sell_price_min;
+   if(!buy||!sell||buy>cap)continue;
+   const age=Math.max(hours(a.sell_price_min_date),hours(instant?b.buy_price_max_date:b.sell_price_min_date));
+   if(!(age<=maxAge))continue;
+   const profit=sell*(1-tax-fee)-buy;if(profit<=0)continue;
+   const h=hist.find(x=>x.item_id===id&&x.location===to);
+   const week=(h?h.data:[]).filter(d=>hours(d.timestamp.replace('Z',''))<=192);
+   const sold=week.reduce((s,d)=>s+d.item_count,0);
+   const avg=sold?week.reduce((s,d)=>s+d.avg_price*d.item_count,0)/sold:0;
+   const perDay=sold/7,roi=profit/buy;
+   let risk=0;const why=[];
+   if(age>4){risk++;why.push('цены старше 4 ч');}
+   if(perDay<5){risk++;why.push('мало продаж или нет данных');}
+   if(avg&&sell>avg*1.25){risk+=2;why.push('цена сильно выше средней за неделю');}
+   if(roi>0.6){risk++;why.push('подозрительно большая маржа');}
+   if([from,to].some(c=>c==='Caerleon'||c==='Black Market')){risk++;why.push('опасный маршрут: можно потерять груз');}
+   const qty=Math.min(Math.floor(cap/buy),Math.max(1,Math.floor(perDay*0.1)));
+   res.push({id,buy,sell,profit,roi,qty,perDay,age,risk,why,score:profit*qty/(1+risk)});
+  }
+  res.sort((x,y)=>y.score-x.score);
+  out.innerHTML=res.slice(0,15).map(r=>`<div class="c"><b>${names[r.id]}</b><br>Купить ${fmt(r.buy)} → продать ${fmt(r.sell)}<br>Прибыль: <b>${fmt(r.profit)}</b> за шт. (${Math.round(r.roi*100)}%)<br>Взять: ${r.qty} шт., всего ≈ ${fmt(r.profit*r.qty)}<br><span class="m">Продаж в день: ${fmt(r.perDay)} · возраст цен: ${r.age.toFixed(1)} ч<br>Риск: ${r.risk===0?'низкий':r.risk<3?'средний':'высокий'}${r.why.length?' ('+r.why.join(', ')+')':''}<br>Проверьте цену в игре перед покупкой.</span></div>`).join('')||'<div class="c">Выгодных сделок со свежими ценами нет. Увеличьте возраст цен или смените города.</div>';
+ }catch(e){out.textContent='Ошибка: '+e.message+'. Проверьте интернет и повторите через минуту.';}
+ $('go').disabled=false;
+};
+</script></body></html>
