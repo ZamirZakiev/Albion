@@ -23,8 +23,13 @@ button{margin-top:14px;background:var(--ac);color:var(--bg);border:0;font-weight
 <label>Капитал, серебро<input id="cap" type="number" value="500000"></label>
 <label>Цены не старше, часов<input id="age" type="number" value="12"></label>
 <label>Минимальная прибыль с одной штуки, %<input id="minroi" type="number" value="25"></label>
-<label>Минимум продаж в день, шт. (ликвидность)<input id="minsold" type="number" value="10"></label>
+<label>Минимум продаж в день, шт. (ликвидность)<input id="minsold" type="number" value="3"></label>
+<label>Что искать<select id="cat"><option value="all">Всё</option><option value="gear">Снаряжение</option><option value="mount">Скакуны T4–T6</option></select></label>
+<label>Качество<select id="ql"><option value="1,2,3,4,5">Любое</option><option value="2,4">Хорошее и отличное</option><option value="1">Обычное</option><option value="2">Хорошее</option><option value="3">Выдающееся</option><option value="4">Отличное</option><option value="5">Шедевр</option></select></label>
+<label>Зачарование (для снаряжения)<select id="en"><option value="0,1,2,3,4">Любое</option><option value="0">.0</option><option value="1">.1</option><option value="2">.2</option><option value="3">.3</option><option value="4">.4</option></select></label>
+<label>Автообновление<select id="auto"><option value="0">Выключено</option><option value="5">Каждые 5 минут</option><option value="10">Каждые 10 минут</option></select></label>
 <button id="go">Найти</button>
+<p class="m" id="st">Версия 3</p>
 <div id="out"></div>
 <script>
 const $=id=>document.getElementById(id);
@@ -34,27 +39,50 @@ $('from').value=$('to').value='Fort Sterling';
 const base={BAG:'Сумка',CAPE:'Плащ',MAIN_SWORD:'Меч',MAIN_AXE:'Топор',MAIN_SPEAR:'Копьё',MAIN_DAGGER:'Кинжал',MAIN_FIRESTAFF:'Огненный посох',MAIN_HOLYSTAFF:'Святой посох','2H_BOW':'Лук',HEAD_PLATE_SET1:'Шлем солдата',ARMOR_LEATHER_SET1:'Куртка наёмника',SHOES_CLOTH_SET1:'Сандалии учёного',OFF_SHIELD:'Щит'};
 const names={};
 for(const t of [4,5,6,7])for(const k in base)names[`T${t}_${k}`]=`${base[k]} T${t}`;
-const ids=Object.keys(names).join(',');
+const mounts={MOUNT_HORSE:['Ездовая лошадь',4,5,6],MOUNT_OX:['Бык',4,5,6],MOUNT_ARMORED_HORSE:['Боевой конь',5,6],MOUNT_GIANTSTAG:['Гигантский олень',4],MOUNT_GIANTSTAG_MOOSE:['Лось',6],MOUNT_DIREWOLF:['Лютоволк',6]};
+const mountNames={};
+for(const k in mounts){const[n,...ts]=mounts[k];for(const t of ts)mountNames[`T${t}_${k}`]=`${n} T${t}`;}
+const qn=['','обычное','хорошее','выдающееся','отличное','шедевр'];
+function pick(){
+ const cat=$('cat').value,list={};
+ if(cat!=='mount')for(const id in names)for(const e of $('en').value.split(','))list[+e?`${id}@${e}`:id]=names[id]+(+e?'.'+e:'');
+ if(cat!=='gear')Object.assign(list,mountNames);
+ return list;
+}
 const hours=d=>(Date.now()-Date.parse(d+'Z'))/36e5;
 const fmt=n=>Math.round(n).toLocaleString('ru-RU');
 async function get(url){const r=await fetch(url);if(!r.ok)throw new Error('Сервер данных ответил '+r.status);return r.json();}
 
+const fields=['srv','from','to','bm','mode','prem','cap','age','minroi','minsold','cat','ql','en','auto'];
+try{const o=JSON.parse(localStorage.getItem('cfg'))||{};for(const f of fields)if(o[f]!=null)$(f).value=o[f];}catch(e){}
+function save(){try{localStorage.setItem('cfg',JSON.stringify(Object.fromEntries(fields.map(f=>[f,$(f).value]))));}catch(e){}}
+let timer,seen=null,seenCfg;
+function plan(){clearTimeout(timer);const m=+$('auto').value;if(m)timer=setTimeout(()=>$('go').onclick(),m*60000);}
+for(const f of fields)$(f).onchange=()=>{save();if(f==='auto')plan();};
 $('go').onclick=async()=>{
+ if($('go').disabled)return;clearTimeout(timer);save();
+ const cfg=JSON.stringify(fields.slice(0,13).map(f=>$(f).value));if(cfg!==seenCfg){seen=null;seenCfg=cfg;}
  const out=$('out'),from=$('from').value,to=$('to').value;
  const instant=$('mode').value==='instant'||to==='Black Market';
  const order=$('bm').value==='order';
  $('go').disabled=true;out.textContent='Загружаю…';
  try{
   const host=`https://${$('srv').value}.albion-online-data.com/api/v2/stats`;
-  const q=`locations=${encodeURIComponent(from===to?from:from+','+to)}&qualities=1`;
-  const [prices,hist]=await Promise.all([
-   get(`${host}/prices/${ids}?${q}`),
-   get(`${host}/history/${ids}?${q}&time-scale=24`)]);
-  const at=(id,city)=>prices.find(p=>p.item_id===id&&p.city===city);
+  const q=`locations=${encodeURIComponent(from===to?from:from+','+to)}&qualities=${$('ql').value}`;
+  const list=pick(),ids=Object.keys(list),prices=[],hist=[];
+  for(let i=0;i<ids.length;i+=80){
+   out.textContent=`Загружаю… ${Math.round(i/ids.length*100)}%`;
+   const part=ids.slice(i,i+80).join(',');
+   const [p1,h1]=await Promise.all([get(`${host}/prices/${part}?${q}`),get(`${host}/history/${part}?${q}&time-scale=24`)]);
+   prices.push(...p1);hist.push(...h1);
+  }
+  const key=(id,city,ql)=>id+'|'+city+'|'+ql;
+  const pm=new Map(prices.map(p=>[key(p.item_id,p.city,p.quality),p]));
+  const hm=new Map(hist.map(h=>[key(h.item_id,h.location,h.quality),h]));
   const tax=$('prem').value==='1'?0.04:0.08,fee=instant?0:0.025;
   const cap=+$('cap').value,maxAge=+$('age').value,res=[];
-  for(const id in names){
-   const a=at(id,from),b=at(id,to);if(!a||!b)continue;
+  for(const id of ids)for(const ql of $('ql').value.split(',').map(Number)){
+   const a=pm.get(key(id,from,ql)),b=pm.get(key(id,to,ql));if(!a||!b)continue;
    const bid=order?a.buy_price_max:a.sell_price_min,ask=instant?b.buy_price_max:b.sell_price_min;
    if(!bid||!ask)continue;
    const buy=order?(bid+1)*1.025:bid,sell=instant?ask:ask-1;
@@ -62,7 +90,7 @@ $('go').onclick=async()=>{
    const age=Math.max(hours(order?a.buy_price_max_date:a.sell_price_min_date),hours(instant?b.buy_price_max_date:b.sell_price_min_date));
    if(!(age<=maxAge))continue;
    const profit=sell*(1-tax-fee)-buy;if(profit<=0)continue;
-   const h=hist.find(x=>x.item_id===id&&x.location===to);
+   const h=hm.get(key(id,to,ql));
    const week=(h?h.data:[]).filter(d=>hours(d.timestamp.replace('Z',''))<=192);
    const sold=week.reduce((s,d)=>s+d.item_count,0);
    const avg=sold?week.reduce((s,d)=>s+d.avg_price*d.item_count,0)/sold:0;
@@ -75,11 +103,15 @@ $('go').onclick=async()=>{
    if(roi>0.6){risk++;why.push('подозрительно большая маржа');}
    if(from!==to&&[from,to].some(c=>c==='Caerleon'||c==='Black Market')){risk++;why.push('опасный маршрут: можно потерять груз');}
    const qty=Math.min(Math.floor(cap/buy),Math.max(1,Math.floor(perDay*0.1)));
-   res.push({id,bid:order?bid+1:bid,buy,sell,profit,roi,qty,perDay,age,risk,why,score:profit*qty/(1+risk)});
+   res.push({name:list[id],ql,id,bid:order?bid+1:bid,buy,sell,profit,roi,qty,perDay,age,risk,why,score:profit*qty/(1+risk)});
   }
   res.sort((x,y)=>y.score-x.score);
-  out.innerHTML=res.slice(0,15).map(r=>`<div class="c"><b>${names[r.id]}</b><br>${order?'Заявка на покупку':'Купить за'} ${fmt(r.bid)} → ${instant?'продать сразу за':'выставить за'} ${fmt(r.sell)}<br>Прибыль: <b>${fmt(r.profit)}</b> за шт. (${Math.round(r.roi*100)}%)<br>Взять: ${r.qty} шт., всего ≈ ${fmt(r.profit*r.qty)}<br><span class="m">Продаж в день: ${fmt(r.perDay)} · возраст цен: ${r.age.toFixed(1)} ч<br>Риск: ${r.risk===0?'низкий':r.risk<3?'средний':'высокий'}${r.why.length?' ('+r.why.join(', ')+')':''}<br>Проверьте цену в игре перед покупкой.</span></div>`).join('')||'<div class="c">Выгодных сделок со свежими ценами нет. Уменьшите минимальную прибыль или продажи в день, увеличьте возраст цен.</div>';
+  for(const x of res)x.fresh=seen&&!seen.has(x.id+x.ql);
+  seen=new Set(res.map(x=>x.id+x.ql));
+  const n=res.slice(0,15).filter(x=>x.fresh).length;
+  $('st').textContent=`Обновлено в ${new Date().toLocaleTimeString('ru-RU')}${n?' · новых: '+n:''}`;
+  out.innerHTML=res.slice(0,15).map(r=>`<div class="c">${r.fresh?'🆕 ':''}<b>${r.name}</b> · ${qn[r.ql]}<br>${order?'Заявка на покупку':'Купить за'} ${fmt(r.bid)} → ${instant?'продать сразу за':'выставить за'} ${fmt(r.sell)}<br>Прибыль: <b>${fmt(r.profit)}</b> за шт. (${Math.round(r.roi*100)}%)<br>Взять: ${r.qty} шт., всего ≈ ${fmt(r.profit*r.qty)}<br><span class="m">Продаж в день: ${fmt(r.perDay)} · возраст цен: ${r.age.toFixed(1)} ч<br>Риск: ${r.risk===0?'низкий':r.risk<3?'средний':'высокий'}${r.why.length?' ('+r.why.join(', ')+')':''}<br>Проверьте цену в игре перед покупкой.</span></div>`).join('')||'<div class="c">Выгодных сделок со свежими ценами нет. Уменьшите минимальную прибыль или продажи в день, увеличьте возраст цен.</div>';
  }catch(e){out.textContent='Ошибка: '+e.message+'. Проверьте интернет и повторите через минуту.';}
- $('go').disabled=false;
+ $('go').disabled=false;plan();
 };
 </script></body></html>
