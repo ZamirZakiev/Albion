@@ -1,0 +1,166 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+      - name: Create project
+        run: |
+          mkdir -p app/src/main/java/app/albion
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.7.3' }
+          android {
+            namespace 'app.albion'
+            compileSdk 35
+            defaultConfig { applicationId 'app.albion'; minSdk 26; targetSdk 34; versionCode 1; versionName '1.0' }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+            <application android:label="Albion Рынок">
+              <activity android:name=".MainActivity" android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+              <activity android:name=".PanelActivity" android:taskAffinity="" android:launchMode="singleTask"
+                android:excludeFromRecents="true" android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar"/>
+              <service android:name=".BubbleService"/>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/app/albion/Web.java <<'EOF'
+          package app.albion;
+          import android.content.Context;
+          import android.webkit.*;
+          class Web {
+            static WebView make(Context c) {
+              WebView w = new WebView(c);
+              w.getSettings().setJavaScriptEnabled(true);
+              w.getSettings().setDomStorageEnabled(true);
+              w.setWebViewClient(new WebViewClient());
+              w.loadUrl("https://zamirzakiev.github.io/Albion/");
+              return w;
+            }
+          }
+          EOF
+          cat > app/src/main/java/app/albion/MainActivity.java <<'EOF'
+          package app.albion;
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.widget.*;
+          public class MainActivity extends Activity {
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              LinearLayout box = new LinearLayout(this);
+              box.setOrientation(LinearLayout.VERTICAL);
+              box.setFitsSystemWindows(true);
+              Button btn = new Button(this);
+              btn.setText("Плавающая кнопка: вкл / выкл");
+              btn.setOnClickListener(v -> {
+                if (!Settings.canDrawOverlays(this)) {
+                  startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+                  return;
+                }
+                Intent s = new Intent(this, BubbleService.class);
+                if (BubbleService.on) stopService(s); else startService(s);
+              });
+              box.addView(btn);
+              box.addView(Web.make(this), new LinearLayout.LayoutParams(-1, 0, 1));
+              setContentView(box);
+            }
+          }
+          EOF
+          cat > app/src/main/java/app/albion/PanelActivity.java <<'EOF'
+          package app.albion;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.widget.*;
+          public class PanelActivity extends Activity {
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              setFinishOnTouchOutside(false);
+              LinearLayout box = new LinearLayout(this);
+              box.setOrientation(LinearLayout.VERTICAL);
+              Button hide = new Button(this);
+              hide.setText("Свернуть");
+              hide.setOnClickListener(v -> moveTaskToBack(true));
+              box.addView(hide);
+              box.addView(Web.make(this), new LinearLayout.LayoutParams(-1, 0, 1));
+              setContentView(box);
+              getWindow().setLayout(-1, (int) (getResources().getDisplayMetrics().heightPixels * 0.85));
+            }
+            public void onBackPressed() { moveTaskToBack(true); }
+          }
+          EOF
+          cat > app/src/main/java/app/albion/BubbleService.java <<'EOF'
+          package app.albion;
+          import android.app.Service;
+          import android.content.Intent;
+          import android.graphics.*;
+          import android.os.IBinder;
+          import android.view.*;
+          import android.widget.TextView;
+          public class BubbleService extends Service {
+            static boolean on;
+            WindowManager wm;
+            TextView dot;
+            public IBinder onBind(Intent i) { return null; }
+            public void onCreate() {
+              on = true;
+              wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+              dot = new TextView(this);
+              dot.setText("A$");
+              dot.setTextColor(Color.WHITE);
+              dot.setGravity(Gravity.CENTER);
+              dot.setBackgroundColor(0xCC8A5A00);
+              int size = (int) (48 * getResources().getDisplayMetrics().density);
+              WindowManager.LayoutParams p = new WindowManager.LayoutParams(size, size,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+              p.gravity = Gravity.TOP | Gravity.LEFT;
+              p.y = 300;
+              dot.setOnTouchListener(new View.OnTouchListener() {
+                float x, y; int px, py; boolean moved;
+                public boolean onTouch(View v, MotionEvent e) {
+                  if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                    x = e.getRawX(); y = e.getRawY(); px = p.x; py = p.y; moved = false;
+                  } else if (e.getAction() == MotionEvent.ACTION_MOVE) {
+                    float dx = e.getRawX() - x, dy = e.getRawY() - y;
+                    if (Math.abs(dx) + Math.abs(dy) > 20) moved = true;
+                    p.x = px + (int) dx; p.y = py + (int) dy;
+                    wm.updateViewLayout(dot, p);
+                  } else if (e.getAction() == MotionEvent.ACTION_UP && !moved) {
+                    startActivity(new Intent(BubbleService.this, PanelActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                  }
+                  return true;
+                }
+              });
+              wm.addView(dot, p);
+            }
+            public void onDestroy() { on = false; wm.removeView(dot); }
+          }
+          EOF
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AlbionApp
+          path: app/build/outputs/apk/debug/app-debug.apk
