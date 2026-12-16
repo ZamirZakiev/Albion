@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Плащи Albion</title>
+<title>Плащи: скупка</title>
 <style>
 :root{--bg:#f6f5f1;--card:#fff;--tx:#1d1d1b;--mut:#6b6a65;--ac:#8a5a00;color-scheme:light dark}
 @media(prefers-color-scheme:dark){:root{--bg:#151515;--card:#222;--tx:#eee;--mut:#999;--ac:#e0a840}}
@@ -13,85 +13,77 @@ button{margin-top:14px;background:var(--ac);color:var(--bg);border:0;font-weight
 details{margin-top:10px}summary{color:var(--ac);padding:6px 0}
 .c{background:var(--card);border-radius:10px;padding:12px;margin-top:10px}.c b{color:var(--ac)}.m{color:var(--mut);font-size:13px}
 </style></head><body>
-<h1>Плащи: Брецилиен → продажа</h1>
-<p class="m">Покупка ресурсов и крафт в Брецилиене, продажа через Travel Planner.</p>
-<label>Капитал, серебро<input id="cap" type="number" value="1000000"></label>
-<label>Тиры<select id="tier"><option value="4,5">T4–T5</option><option value="4,5,6">T4–T6</option><option value="4,5,6,7,8">T4–T8</option></select></label>
-<label>Город продажи<select id="sc"><option value="best">Лучший из всех</option></select></label>
-<label>Как продавать<select id="mode"><option value="order">Ордер на продажу</option><option value="instant">Сразу в заявку на покупку</option></select></label>
+<h1>Плащи: скупка по ордерам</h1>
+<p class="m">Ставите ордера на закупку плащей в городах, свозите и продаёте в одном городе (по умолчанию Брецилиен).</p>
+<label>Капитал, серебро<input id="cap" type="number" value="5000000"></label>
+<label>Тиры<select id="tier"><option value="4,5,6">T4–T6</option><option value="4,5">T4–T5</option><option value="4,5,6,7,8">T4–T8</option></select></label>
+<label>На сколько частей делить каждый ордер<input id="parts" type="number" value="4"></label>
 <details><summary>Дополнительно</summary>
-<label>Зачарование<select id="en"><option value="0,1,2,3">Любое (.0–.3)</option><option value="0">.0</option><option value="1">.1</option><option value="2">.2</option><option value="3">.3</option></select></label>
-<label>Премиум<select id="prem"><option value="1">Есть (налог 4%)</option><option value="0">Нет (налог 8%)</option></select></label>
-<label>Фокус<select id="foc"><option value="0">Нет</option><option value="1">Да</option></select></label>
-<label>Дневной бонус города, %<input id="daily" type="number" value="0"></label>
-<label>Плата станции, серебро за плащ<input id="fee" type="number" value="0"></label>
+<label>Город продажи<select id="sc"></select></label>
+<label>Зачарование<select id="en"><option value="0">.0</option><option value="0,1,2,3">Любое (.0–.3)</option></select></label>
+<label>Премиум<select id="prem"><option value="0">Нет (налог 8%)</option><option value="1">Есть (налог 4%)</option></select></label>
+<label>Какую долю недельного спроса брать, %<input id="share" type="number" value="30"></label>
+<label>Минимальная прибыль, %<input id="minroi" type="number" value="15"></label>
+<label>Минимум продаж в день (в обоих городах)<input id="minsold" type="number" value="2"></label>
+<label>Цены не старше, часов<input id="age" type="number" value="48"></label>
 <label>Плата за Travel Planner, серебро за поездку<input id="tpfee" type="number" value="0"></label>
-<label>Гребень и сердце за один спец-плащ (0 = без спец-плащей)<input id="extra" type="number" value="0"></label>
-<label>Минимальная прибыль с плаща, %<input id="minroi" type="number" value="15"></label>
-<label>Минимум продаж в день<input id="minsold" type="number" value="3"></label>
-<label>Цены не старше, часов<input id="age" type="number" value="12"></label>
 </details>
-<button id="go">Составить план</button>
+<button id="go">Составить план скупки</button>
 <p class="m" id="st"></p><div id="out"></div>
 <script>
 const $=id=>document.getElementById(id);
-const CITIES=['Bridgewatch','Martlock','Thetford','Fort Sterling','Lymhurst','Caerleon'];
-for(const c of CITIES)$('sc').add(new Option(c));
-const SP={FW_MARTLOCK:'Плащ Мартлока',FW_THETFORD:'Плащ Тетфорда',FW_LYMHURST:'Плащ Лаймхёрста',FW_BRIDGEWATCH:'Плащ Бриджвотча',FW_FORTSTERLING:'Плащ Форт Стерлинга',FW_CAERLEON:'Плащ Каэрлеона',HERETIC:'Плащ еретика',KEEPER:'Плащ хранителя',MORGANA:'Плащ морганы',UNDEAD:'Плащ нежити',DEMON:'Плащ демона',SMUGGLER:'Плащ контрабандиста'};
+const CITIES=['Bridgewatch','Martlock','Thetford','Fort Sterling','Lymhurst','Caerleon','Brecilien'];
+for(const c of CITIES)$('sc').add(new Option(c));$('sc').value='Brecilien';
+const K={CAPE:'Плащ',CAPEITEM_FW_MARTLOCK:'Плащ Мартлока',CAPEITEM_FW_THETFORD:'Плащ Тетфорда',CAPEITEM_FW_LYMHURST:'Плащ Лаймхёрста',CAPEITEM_FW_BRIDGEWATCH:'Плащ Бриджвотча',CAPEITEM_FW_FORTSTERLING:'Плащ Форт Стерлинга',CAPEITEM_FW_CAERLEON:'Плащ Каэрлеона',CAPEITEM_HERETIC:'Плащ еретика',CAPEITEM_KEEPER:'Плащ хранителя',CAPEITEM_MORGANA:'Плащ морганы',CAPEITEM_UNDEAD:'Плащ нежити',CAPEITEM_DEMON:'Плащ демона',CAPEITEM_SMUGGLER:'Плащ контрабандиста'};
 const hours=d=>(Date.now()-Date.parse(d+'Z'))/36e5;
 const fmt=n=>Math.round(n).toLocaleString('ru-RU');
 async function get(u){const r=await fetch(u);if(!r.ok)throw new Error('Сервер данных ответил '+r.status);return r.json();}
-const fields=['cap','tier','sc','mode','en','prem','foc','daily','fee','tpfee','extra','minroi','minsold','age'];
-try{const o=JSON.parse(localStorage.getItem('capecfg2'))||{};for(const f of fields)if(o[f]!=null)$(f).value=o[f];}catch(e){}
+const fields=['cap','tier','parts','sc','en','prem','share','minroi','minsold','age','tpfee'];
+try{const o=JSON.parse(localStorage.getItem('orders1'))||{};for(const f of fields)if(o[f]!=null)$(f).value=o[f];}catch(e){}
 const H='https://europe.albion-online-data.com/api/v2/stats';
-const batch=async(path,ids,locs,extra='')=>{let o=[];for(let i=0;i<ids.length;i+=40)o=o.concat(await get(`${H}/${path}/${ids.slice(i,i+40).join(',')}?locations=${encodeURIComponent(locs)}&qualities=1${extra}`));return o;};
+const batch=async(path,ids,extra='')=>{const jobs=[];for(let i=0;i<ids.length;i+=40)jobs.push(get(`${H}/${path}/${ids.slice(i,i+40).join(',')}?locations=${CITIES.join(',')}&qualities=1${extra}`));return (await Promise.all(jobs)).flat();};
+const split=(q,n)=>{n=Math.max(1,Math.min(n,q));const b=Math.floor(q/n),r=q%n;return Array.from({length:n},(_,i)=>b+(i<r?1:0));};
 $('go').onclick=async()=>{
- const out=$('out');$('go').disabled=true;out.textContent='Загружаю…';
+ const out=$('out');$('go').disabled=true;out.textContent='Загружаю цены…';
  try{
-  try{localStorage.setItem('capecfg2',JSON.stringify(Object.fromEntries(fields.map(f=>[f,$(f).value]))));}catch(e){}
-  const extra=+$('extra').value||0,instant=$('mode').value==='instant',tiers=$('tier').value.split(','),ens=$('en').value.split(',').map(Number);
-  const items=[],resIds=new Set();
-  for(const t of tiers)for(const e of ens){
-   const sfx=e?'@'+e:'',lv=e?'_LEVEL'+e+sfx:'',cl=`T${t}_CLOTH${lv}`,le=`T${t}_LEATHER${lv}`;resIds.add(cl);resIds.add(le);
-   const tag=`T${t}${e?'.'+e:''}`;
-   items.push({id:`T${t}_CAPE${sfx}`,name:'Плащ '+tag,cl,le,special:false});
-   if(extra>0)for(const k in SP)items.push({id:`T${t}_CAPEITEM_${k}${sfx}`,name:SP[k]+' '+tag,cl,le,special:true});
-  }
-  const ids=items.map(i=>i.id),locs=CITIES.join(',');
-  out.textContent='Загружаю цены…';
-  const [rp,pp,hh]=await Promise.all([batch('prices',[...resIds],'Brecilien'),batch('prices',ids,locs),batch('history',ids,locs,'&time-scale=24')]);
-  const rm=new Map(rp.map(p=>[p.item_id,p])),pm=new Map(pp.map(p=>[p.item_id+'|'+p.city,p])),hm=new Map(hh.map(h=>[h.item_id+'|'+h.location,h]));
-  const bon=18+15+($('foc').value==='1'?59:0)+(+$('daily').value||0),rrr=bon/(100+bon);
-  const tax=$('prem').value==='1'?0.04:0.08,fee=instant?0:0.025,maxAge=+$('age').value,st=+$('fee').value||0,tp=+$('tpfee').value||0;
-  const results=[],w={res:0,price:0,old:0,profit:0,sales:0};
-  for(const city of CITIES){
-   const list=[];
-   for(const it of items){
-    const c=rm.get(it.cl),l=rm.get(it.le),o=pm.get(it.id+'|'+city);if(!c||!l||!c.sell_price_min||!l.sell_price_min){w.res++;continue;}if(!o){w.price++;continue;}
-    const ask=instant?o.buy_price_max:o.sell_price_min;if(!ask){w.price++;continue;}
-    const age=Math.max(hours(c.sell_price_min_date),hours(l.sell_price_min_date),hours(instant?o.buy_price_max_date:o.sell_price_min_date));if(!(age<=maxAge)){w.old++;continue;}
-    const plain=4*(c.sell_price_min+l.sell_price_min)*(1-rrr)+st,cost=it.special?plain+extra+st:plain;
-    const sell=instant?ask:ask-1,profit=sell*(1-tax-fee)-cost,roi=profit/cost;
+  try{localStorage.setItem('orders1',JSON.stringify(Object.fromEntries(fields.map(f=>[f,$(f).value]))));}catch(e){}
+  const sc=$('sc').value,tiers=$('tier').value.split(','),ens=$('en').value.split(',').map(Number),items=[];
+  for(const t of tiers)for(const e of ens)for(const k in K)items.push({id:`T${t}_${k}${e?'@'+e:''}`,name:`${K[k]} T${t}${e?'.'+e:''}`});
+  const ids=items.map(i=>i.id);
+  const [pp,hh]=await Promise.all([batch('prices',ids),batch('history',ids,'&time-scale=24')]);
+  const pm=new Map(pp.map(p=>[p.item_id+'|'+p.city,p])),hm=new Map(hh.map(h=>[h.item_id+'|'+h.location,h]));
+  const perDay=(id,c)=>{const h=hm.get(id+'|'+c);return (h?h.data:[]).filter(d=>hours(d.timestamp.replace('Z',''))<=192).reduce((s,d)=>s+d.item_count,0)/7;};
+  const tax=$('prem').value==='1'?0.04:0.08,setup=0.025,maxAge=+$('age').value,share=(+$('share').value||30)/100;
+  const w={sell:0,bid:0,old:0,profit:0,sales:0},cand=[];
+  for(const it of items){
+   const s=pm.get(it.id+'|'+sc);if(!s||!s.sell_price_min){w.sell++;continue;}
+   const sellP=s.sell_price_min-1,net=sellP*(1-tax-setup),dem=perDay(it.id,sc);
+   if(dem<+$('minsold').value){w.sales++;continue;}
+   for(const c of CITIES){if(c===sc)continue;
+    const b=pm.get(it.id+'|'+c);if(!b||!b.buy_price_max){w.bid++;continue;}
+    const age=Math.max(hours(s.sell_price_min_date),hours(b.buy_price_max_date));if(!(age<=maxAge)){w.old++;continue;}
+    const my=b.buy_price_max+1,cost=my*(1+setup),profit=net-cost,roi=profit/cost;
     if(profit<=0||roi*100<+$('minroi').value){w.profit++;continue;}
-    const h=hm.get(it.id+'|'+city),wk=(h?h.data:[]).filter(d=>hours(d.timestamp.replace('Z',''))<=192),perDay=wk.reduce((s,d)=>s+d.item_count,0)/7;
-    if(perDay<+$('minsold').value){w.sales++;continue;}
-    list.push({...it,cost,sell,profit,roi,perDay,age,cp:c.sell_price_min,lp:l.sell_price_min});
+    const sup=perDay(it.id,c);if(sup<+$('minsold').value){w.sales++;continue;}
+    cand.push({...it,city:c,my,cost,sellP,profit,roi,qmax:Math.floor(Math.min(dem,sup)*7*share),dem,sup,age});
    }
-   list.sort((a,b)=>b.profit/b.cost-a.profit/a.cost);
-   let left=+$('cap').value;const plan=[];
-   for(const r of list){const q=Math.min(Math.floor(left/r.cost),Math.max(1,Math.floor(r.perDay*0.1)));if(q<1)continue;left-=q*r.cost;plan.push({...r,q});}
-   const need={};let spend=0,gain=0,units=0;
-   for(const r of plan){for(const [k,p] of [[r.cl,r.cp],[r.le,r.lp]]){need[k]=need[k]||{n:0,p};need[k].n+=Math.ceil(4*(1-rrr)*r.q);}gain+=r.profit*r.q;spend+=r.cost*r.q;units+=r.q;}
-   if(plan.length&&gain-tp>0)results.push({city,plan,need,spend,units,net:gain-tp});
   }
-  results.sort((a,b)=>b.net-a.net);
+  cand.sort((a,b)=>b.roi-a.roi);
+  let left=+$('cap').value;const used={},orders=[];
+  for(const r of cand){
+   const dm=Math.floor(perDay(r.id,sc)*7*share),q=Math.min(r.qmax,dm-(used[r.id]||0),Math.floor(left/r.cost));
+   if(q<1)continue;used[r.id]=(used[r.id]||0)+q;left-=q*r.cost;orders.push({...r,q});
+  }
+  const by={};let spend=0,gain=0,n=0;
+  for(const o of orders){(by[o.city]=by[o.city]||[]).push(o);spend+=o.q*o.cost;gain+=o.q*o.profit;n+=o.q;}
+  const tp=(+$('tpfee').value||0)*Object.keys(by).length;
   $('st').textContent='Обновлено в '+new Date().toLocaleTimeString('ru-RU');
-  if(!results.length){out.innerHTML=`<div class="c">Выгодных плащей не найдено.<br><span class="m">Отсеялось (вариантов): нет цен на ткань или кожу в Брецилиене — ${w.res}; нет цены плаща в городе — ${w.price}; цены старше ${maxAge} ч — ${w.old}; прибыль ниже порога — ${w.profit}; мало продаж — ${w.sales}.<br>В «Дополнительно» увеличьте возраст цен или уменьшите пороги.</span></div>`;}
+  if(!orders.length){out.innerHTML=`<div class="c">План не составлен.<br><span class="m">Отсеялось: нет цены продажи в ${sc} — ${w.sell}; нет ордера на покупку в городе — ${w.bid}; цены старше ${maxAge} ч — ${w.old}; прибыль ниже порога — ${w.profit}; мало продаж — ${w.sales}.<br>В «Дополнительно» увеличьте возраст цен или уменьшите пороги.</span></div>`;}
   else{
-   const pick=$('sc').value==='best'?results[0]:results.find(r=>r.city===$('sc').value);
-   const nm=k=>(k.includes('CLOTH')?'ткань ':'кожа ')+k.split('_')[0]+(k.includes('@')?'.'+k.split('@')[1]:'');
-   const rank=`<div class="c"><b>Прибыль по городам</b><br>${results.map(r=>`${r.city}: ${fmt(r.net)} (${r.units} шт.)`).join('<br>')}<br><span class="m">после платы за перелёт, при выбранном капитале</span></div>`;
-   out.innerHTML=rank+(pick?`<div class="c"><b>План: ${pick.city}</b>, плащей ${pick.units}<br>Затраты ≈ ${fmt(pick.spend)}, чистая прибыль ≈ <b>${fmt(pick.net)}</b><br><br><b>1. Брецилиен: купить</b><br>${Object.entries(pick.need).map(([k,v])=>`${nm(k)}: ${v.n} шт. (по ${fmt(v.p)})`).join('<br>')}<br><br><b>2. Брецилиен: скрафтить</b> (возврат ${(rrr*100).toFixed(1)}%)<br>${pick.plan.map(r=>`${r.name} × ${r.q}`).join('<br>')}<br><br><b>3. Travel Planner → ${pick.city}:</b> ${instant?'продать в заявки на покупку':'выставить ордера'}</div>`+pick.plan.map(r=>`<div class="c"><b>${r.name}</b> × ${r.q}<br>Себестоимость ${fmt(r.cost)} → продажа ${fmt(r.sell)}<br>Прибыль ${fmt(r.profit)} за шт. (${Math.round(r.roi*100)}%)<br><span class="m">Продаж в день: ${fmt(r.perDay)} · возраст цен: ${r.age.toFixed(1)} ч${r.roi>0.6?' · подозрительно большая маржа':''}</span></div>`).join(''):'<div class="c">Для выбранного города выгодных плащей нет.</div>');
+   const parts=+$('parts').value||1;
+   out.innerHTML=`<div class="c"><b>Итого: ${n} плащей</b><br>Потратите ≈ ${fmt(spend)}, при продаже в ${sc} получите прибыль ≈ <b>${fmt(gain-tp)}</b>${tp?' (после платы за перелёты)':''}<br><span class="m">Остаток капитала ${fmt(left)}. Обновляйте план раз в несколько дней: цены и спрос меняются.</span></div>`+
+   Object.entries(by).sort((a,b)=>b[1].reduce((s,o)=>s+o.q*o.profit,0)-a[1].reduce((s,o)=>s+o.q*o.profit,0)).map(([city,os])=>`<div class="c"><b>${city}: ордера на покупку</b><br>${os.map(o=>`<br>${o.name}: всего ${o.q} шт.<br><span class="m">${split(o.q,parts).map(x=>x+' шт.').join(' + ')} по ${fmt(o.my)} · продажа ≈ ${fmt(o.sellP)} · +${Math.round(o.roi*100)}%${o.roi>0.6?' · подозрительно большая маржа':''}</span>`).join('')}</div>`).join('')+
+   `<div class="c"><b>Дальше</b><br>1. Поставьте ордера по частям, свежие цены смотрите в игре.<br>2. Когда купите, соберите плащи через Travel Planner в ${sc}.<br>3. Выставьте их на продажу и обновите план.</div>`;
   }
  }catch(e){out.textContent='Ошибка: '+e.message;}
  $('go').disabled=false;
