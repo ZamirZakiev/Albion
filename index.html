@@ -13,10 +13,12 @@ button{margin-top:14px;background:var(--ac);color:var(--bg);border:0;font-weight
 details{margin-top:10px}summary{color:var(--ac);padding:6px 0}
 .c{background:var(--card);border-radius:10px;padding:12px;margin-top:10px}.c b{color:var(--ac)}.m{color:var(--mut);font-size:13px}
 </style></head><body>
-<h1>Плащи: скупка по ордерам</h1>
-<p class="m">Ставите ордера на закупку плащей в городах, свозите и продаёте в одном городе (по умолчанию Брецилиен).</p>
+<h1>Скупка по ордерам</h1>
+<p class="m">Ставите ордера на закупку в городах, свозите и продаёте в одном городе (по умолчанию Брецилиен).</p>
 <label>Капитал, серебро<input id="cap" type="number" value="5000000"></label>
-<label>Тиры<select id="tier"><option value="4,5,6">T4–T6</option><option value="4,5">T4–T5</option><option value="4,5,6,7,8">T4–T8</option></select></label>
+<label>Что скупать<select id="kind"><option value="all">Плащи и скакуны</option><option value="cape">Только плащи</option><option value="mount">Только скакуны</option></select></label>
+<label>Тиры<select id="tier"><option value="4,5,6,7,8">T4–T8</option><option value="4,5,6">T4–T6</option><option value="6,7,8">T6–T8</option></select></label>
+<label>Максимум штук за раз (чтобы хватило времени)<input id="maxn" type="number" value="30"></label>
 <label>На сколько частей делить каждый ордер<input id="parts" type="number" value="4"></label>
 <details><summary>Дополнительно</summary>
 <label>Город продажи<select id="sc"></select></label>
@@ -35,10 +37,11 @@ const $=id=>document.getElementById(id);
 const CITIES=['Bridgewatch','Martlock','Thetford','Fort Sterling','Lymhurst','Caerleon','Brecilien'];
 for(const c of CITIES)$('sc').add(new Option(c));$('sc').value='Brecilien';
 const K={CAPE:'Плащ',CAPEITEM_FW_MARTLOCK:'Плащ Мартлока',CAPEITEM_FW_THETFORD:'Плащ Тетфорда',CAPEITEM_FW_LYMHURST:'Плащ Лаймхёрста',CAPEITEM_FW_BRIDGEWATCH:'Плащ Бриджвотча',CAPEITEM_FW_FORTSTERLING:'Плащ Форт Стерлинга',CAPEITEM_FW_CAERLEON:'Плащ Каэрлеона',CAPEITEM_HERETIC:'Плащ еретика',CAPEITEM_KEEPER:'Плащ хранителя',CAPEITEM_MORGANA:'Плащ морганы',CAPEITEM_UNDEAD:'Плащ нежити',CAPEITEM_DEMON:'Плащ демона',CAPEITEM_SMUGGLER:'Плащ контрабандиста'};
+const MO={MOUNT_HORSE:'Ездовая лошадь',MOUNT_OX:'Бык',MOUNT_ARMORED_HORSE:'Боевой конь',MOUNT_GIANTSTAG:'Гигантский олень',MOUNT_GIANTSTAG_MOOSE:'Лось',MOUNT_DIREWOLF:'Лютоволк',MOUNT_SWAMPDRAGON:'Болотный дракон'};
 const hours=d=>(Date.now()-Date.parse(d+'Z'))/36e5;
 const fmt=n=>Math.round(n).toLocaleString('ru-RU');
 async function get(u){const r=await fetch(u);if(!r.ok)throw new Error('Сервер данных ответил '+r.status);return r.json();}
-const fields=['cap','tier','parts','sc','en','prem','share','minroi','minsold','age','tpfee'];
+const fields=['maxn','kind','cap','tier','parts','sc','en','prem','share','minroi','minsold','age','tpfee'];
 try{const o=JSON.parse(localStorage.getItem('orders1'))||{};for(const f of fields)if(o[f]!=null)$(f).value=o[f];}catch(e){}
 const H='https://europe.albion-online-data.com/api/v2/stats';
 const batch=async(path,ids,extra='')=>{const jobs=[];for(let i=0;i<ids.length;i+=40)jobs.push(get(`${H}/${path}/${ids.slice(i,i+40).join(',')}?locations=${CITIES.join(',')}&qualities=1${extra}`));return (await Promise.all(jobs)).flat();};
@@ -48,7 +51,7 @@ $('go').onclick=async()=>{
  try{
   try{localStorage.setItem('orders1',JSON.stringify(Object.fromEntries(fields.map(f=>[f,$(f).value]))));}catch(e){}
   const sc=$('sc').value,tiers=$('tier').value.split(','),ens=$('en').value.split(',').map(Number),items=[];
-  for(const t of tiers)for(const e of ens)for(const k in K)items.push({id:`T${t}_${k}${e?'@'+e:''}`,name:`${K[k]} T${t}${e?'.'+e:''}`});
+  for(const t of tiers)for(const e of ens){const kd=$('kind').value;if(kd!=='mount')for(const k in K)items.push({id:`T${t}_${k}${e?'@'+e:''}`,name:`${K[k]} T${t}${e?'.'+e:''}`});if(kd!=='cape'&&!e)for(const k in MO)items.push({id:`T${t}_${k}`,name:`${MO[k]} T${t}`});}
   const ids=items.map(i=>i.id);
   const [pp,hh]=await Promise.all([batch('prices',ids),batch('history',ids,'&time-scale=24')]);
   const pm=new Map(pp.map(p=>[p.item_id+'|'+p.city,p])),hm=new Map(hh.map(h=>[h.item_id+'|'+h.location,h]));
@@ -68,11 +71,11 @@ $('go').onclick=async()=>{
     cand.push({...it,city:c,my,cost,sellP,profit,roi,qmax:Math.floor(Math.min(dem,sup)*7*share),dem,sup,age});
    }
   }
-  cand.sort((a,b)=>b.roi-a.roi);
-  let left=+$('cap').value;const used={},orders=[];
+  cand.sort((a,b)=>b.profit-a.profit);
+  let left=+$('cap').value,units=+$('maxn').value||30;const used={},orders=[];
   for(const r of cand){
-   const dm=Math.floor(perDay(r.id,sc)*7*share),q=Math.min(r.qmax,dm-(used[r.id]||0),Math.floor(left/r.cost));
-   if(q<1)continue;used[r.id]=(used[r.id]||0)+q;left-=q*r.cost;orders.push({...r,q});
+   const dm=Math.floor(perDay(r.id,sc)*7*share),q=Math.min(r.qmax,dm-(used[r.id]||0),Math.floor(left/r.cost)),u=Math.min(q,units);
+   if(u<1)continue;used[r.id]=(used[r.id]||0)+u;units-=u;left-=u*r.cost;orders.push({...r,q:u});
   }
   const by={};let spend=0,gain=0,n=0;
   for(const o of orders){(by[o.city]=by[o.city]||[]).push(o);spend+=o.q*o.cost;gain+=o.q*o.profit;n+=o.q;}
@@ -81,7 +84,7 @@ $('go').onclick=async()=>{
   if(!orders.length){out.innerHTML=`<div class="c">План не составлен.<br><span class="m">Отсеялось: нет цены продажи в ${sc} — ${w.sell}; нет ордера на покупку в городе — ${w.bid}; цены старше ${maxAge} ч — ${w.old}; прибыль ниже порога — ${w.profit}; мало продаж — ${w.sales}.<br>В «Дополнительно» увеличьте возраст цен или уменьшите пороги.</span></div>`;}
   else{
    const parts=+$('parts').value||1;
-   out.innerHTML=`<div class="c"><b>Итого: ${n} плащей</b><br>Потратите ≈ ${fmt(spend)}, при продаже в ${sc} получите прибыль ≈ <b>${fmt(gain-tp)}</b>${tp?' (после платы за перелёты)':''}<br><span class="m">Остаток капитала ${fmt(left)}. Обновляйте план раз в несколько дней: цены и спрос меняются.</span></div>`+
+   out.innerHTML=`<div class="c"><b>Итого: ${n} шт.</b><br>Потратите ≈ ${fmt(spend)}, при продаже в ${sc} получите прибыль ≈ <b>${fmt(gain-tp)}</b>${tp?' (после платы за перелёты)':''}<br><span class="m">Остаток капитала ${fmt(left)}. Обновляйте план раз в несколько дней: цены и спрос меняются.</span></div>`+
    Object.entries(by).sort((a,b)=>b[1].reduce((s,o)=>s+o.q*o.profit,0)-a[1].reduce((s,o)=>s+o.q*o.profit,0)).map(([city,os])=>`<div class="c"><b>${city}: ордера на покупку</b><br>${os.map(o=>`<br>${o.name}: всего ${o.q} шт.<br><span class="m">${split(o.q,parts).map(x=>x+' шт.').join(' + ')} по ${fmt(o.my)} · продажа ≈ ${fmt(o.sellP)} · +${Math.round(o.roi*100)}%${o.roi>0.6?' · подозрительно большая маржа':''}</span>`).join('')}</div>`).join('')+
    `<div class="c"><b>Дальше</b><br>1. Поставьте ордера по частям, свежие цены смотрите в игре.<br>2. Когда купите, соберите плащи через Travel Planner в ${sc}.<br>3. Выставьте их на продажу и обновите план.</div>`;
   }
