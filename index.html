@@ -63,18 +63,18 @@ $('go').onclick=async()=>{
   const rm=new Map(rp.map(p=>[p.item_id,p])),pm=new Map(pp.map(p=>[p.item_id+'|'+p.city,p])),hm=new Map(hh.map(h=>[h.item_id+'|'+h.location,h]));
   const bon=18+15+($('foc').value==='1'?59:0)+(+$('daily').value||0),rrr=bon/(100+bon);
   const tax=$('prem').value==='1'?0.04:0.08,fee=instant?0:0.025,maxAge=+$('age').value,st=+$('fee').value||0,tp=+$('tpfee').value||0;
-  const results=[];
+  const results=[],w={res:0,price:0,old:0,profit:0,sales:0};
   for(const city of CITIES){
    const list=[];
    for(const it of items){
-    const c=rm.get(it.cl),l=rm.get(it.le),o=pm.get(it.id+'|'+city);if(!c||!l||!o||!c.sell_price_min||!l.sell_price_min)continue;
-    const ask=instant?o.buy_price_max:o.sell_price_min;if(!ask)continue;
-    const age=Math.max(hours(c.sell_price_min_date),hours(l.sell_price_min_date),hours(instant?o.buy_price_max_date:o.sell_price_min_date));if(!(age<=maxAge))continue;
+    const c=rm.get(it.cl),l=rm.get(it.le),o=pm.get(it.id+'|'+city);if(!c||!l||!c.sell_price_min||!l.sell_price_min){w.res++;continue;}if(!o){w.price++;continue;}
+    const ask=instant?o.buy_price_max:o.sell_price_min;if(!ask){w.price++;continue;}
+    const age=Math.max(hours(c.sell_price_min_date),hours(l.sell_price_min_date),hours(instant?o.buy_price_max_date:o.sell_price_min_date));if(!(age<=maxAge)){w.old++;continue;}
     const plain=4*(c.sell_price_min+l.sell_price_min)*(1-rrr)+st,cost=it.special?plain+extra+st:plain;
     const sell=instant?ask:ask-1,profit=sell*(1-tax-fee)-cost,roi=profit/cost;
-    if(profit<=0||roi*100<+$('minroi').value)continue;
+    if(profit<=0||roi*100<+$('minroi').value){w.profit++;continue;}
     const h=hm.get(it.id+'|'+city),wk=(h?h.data:[]).filter(d=>hours(d.timestamp.replace('Z',''))<=192),perDay=wk.reduce((s,d)=>s+d.item_count,0)/7;
-    if(perDay<+$('minsold').value)continue;
+    if(perDay<+$('minsold').value){w.sales++;continue;}
     list.push({...it,cost,sell,profit,roi,perDay,age,cp:c.sell_price_min,lp:l.sell_price_min});
    }
    list.sort((a,b)=>b.profit/b.cost-a.profit/a.cost);
@@ -86,7 +86,7 @@ $('go').onclick=async()=>{
   }
   results.sort((a,b)=>b.net-a.net);
   $('st').textContent='Обновлено в '+new Date().toLocaleTimeString('ru-RU');
-  if(!results.length){out.innerHTML='<div class="c">Выгодных плащей не найдено. В «Дополнительно» уменьшите минимальную прибыль или продажи, увеличьте возраст цен.</div>';}
+  if(!results.length){out.innerHTML=`<div class="c">Выгодных плащей не найдено.<br><span class="m">Отсеялось (вариантов): нет цен на ткань или кожу в Брецилиене — ${w.res}; нет цены плаща в городе — ${w.price}; цены старше ${maxAge} ч — ${w.old}; прибыль ниже порога — ${w.profit}; мало продаж — ${w.sales}.<br>В «Дополнительно» увеличьте возраст цен или уменьшите пороги.</span></div>`;}
   else{
    const pick=$('sc').value==='best'?results[0]:results.find(r=>r.city===$('sc').value);
    const nm=k=>(k.includes('CLOTH')?'ткань ':'кожа ')+k.split('_')[0]+(k.includes('@')?'.'+k.split('@')[1]:'');
